@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 창작소 게시판</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:640px;margin:auto;padding:20px;background:#fff6f9;color:#2d2a55;word-break:keep-all}
+button{font:inherit;border:0;border-radius:999px;padding:10px 18px;margin:0 6px 8px 0;cursor:pointer;background:#e9e7f5;color:#2d2a55}
+#google{background:#fff;border:1px solid #ccc}#kakao{background:#fee500;color:#191919}#naver{background:#03c75a;color:#fff}
+input,textarea{font:inherit;width:100%;box-sizing:border-box;padding:12px;margin-bottom:8px;border:1px solid #f3b5c8;border-radius:12px}
+article{background:#fff;border-radius:16px;padding:16px;margin-top:12px;white-space:pre-wrap}
+small{color:#6b6890}
+</style></head><body>
+<p><a href="ai-creation-home.html">홈으로</a></p>
+<h1>게시판</h1>
+<div id="logins"><p>글을 쓰려면 로그인하세요.</p>
+<button id="google">구글로 로그인</button><button id="kakao">카카오로 로그인</button><button id="naver">네이버로 로그인</button></div>
+<div id="write" hidden><p id="who"></p><button id="out">로그아웃</button>
+<input id="title" maxlength="100" placeholder="제목" aria-label="제목">
+<textarea id="body" rows="5" maxlength="3000" placeholder="내용" aria-label="내용"></textarea>
+<button id="send">글 올리기</button></div>
+<p id="msg" role="status"></p>
+<div id="list"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// 여기 두 값만 내 Supabase 프로젝트 값으로 바꾸세요
+const URL_ = 'https://내프로젝트.supabase.co';
+const KEY = '여기에_공개키(publishable 또는 anon)';
+// 네이버 설정을 마치면 true로 바꾸세요
+const NAVER_READY = false;
+
+const $ = id => document.getElementById(id);
+const say = t => $('msg').textContent = t;
+let db, user = null;
+
+function el(tag, text){ const e = document.createElement(tag); e.textContent = text; return e; }
+
+async function load(){
+  const { data, error } = await db.from('posts').select('*').order('created_at', {ascending:false}).limit(50);
+  if (error) return say('글을 불러오지 못했어요: ' + error.message);
+  $('list').replaceChildren(...data.map(p => {
+    const a = document.createElement('article');
+    a.append(el('strong', p.title), el('p', p.body), el('small', p.author + ', ' + new Date(p.created_at).toLocaleString('ko-KR')));
+    if (user && user.id === p.user_id){
+      const b = el('button', '삭제');
+      b.onclick = async () => { const r = await db.from('posts').delete().eq('id', p.id); if (r.error) say(r.error.message); load(); };
+      a.append(document.createElement('br'), b);
+    }
+    return a;
+  }));
+}
+
+function show(session){
+  user = session ? session.user : null;
+  $('logins').hidden = !!user;
+  $('write').hidden = !user;
+  if (user) $('who').textContent = (user.user_metadata.name || '회원') + ' 님';
+  load();
+}
+
+async function login(provider){
+  if (!db) return say('먼저 파일 안의 Supabase 주소와 키를 넣어 주세요.');
+  const { error } = await db.auth.signInWithOAuth({ provider, options:{ redirectTo: location.href.split('#')[0].split('?')[0] } });
+  if (error) say(error.message);
+}
+$('google').onclick = () => login('google');
+$('kakao').onclick = () => login('kakao');
+$('naver').onclick = () => NAVER_READY ? login('custom:naver') : say('네이버 로그인은 준비 중이에요.');
+
+if (!KEY.startsWith('여기')){
+  db = supabase.createClient(URL_, KEY);
+  db.auth.onAuthStateChange((_e, s) => setTimeout(() => show(s), 0));
+  $('out').onclick = () => db.auth.signOut();
+  $('send').onclick = async () => {
+    const title = $('title').value.trim(), body = $('body').value.trim();
+    if (!title || !body) return say('제목과 내용을 적어 주세요.');
+    const { error } = await db.from('posts').insert({ title, body, author: user.user_metadata.name || '회원' });
+    if (error) return say('올리지 못했어요: ' + error.message);
+    $('title').value = $('body').value = ''; say(''); load();
+  };
+} else say('설정 전입니다. 파일 안의 Supabase 주소와 키를 넣어 주세요.');
+</script>
+</body></html>
